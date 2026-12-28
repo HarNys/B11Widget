@@ -2,7 +2,7 @@ import Foundation
 
 /// Fetches the board and remembers it. The only place that decides how old a board may be.
 struct BoardStore {
-    /// How long saved departures can stand in for ones that couldn't be fetched.
+    /// How long saved departures and messages can stand in for ones that couldn't be fetched.
     static let maxAge: TimeInterval = 60 * 60
     /// How long a click can reuse the last board. Longer than the refresh interval, since macOS can refresh late.
     static let maxReuseAge: TimeInterval = 15 * 60
@@ -18,33 +18,38 @@ struct BoardStore {
             return last
         }
 
+        let before = saved(at: now)?.fetched
         let result: LoadedBoard
         do {
             let board = try await fetch()
             if board.departures.isEmpty, let problem = board.problem,
-               let last = saved(at: now), last.board.departures.contains(where: { $0.expected > now }) {
+               let last = saved(at: now), last.hasDepartures(at: now) {
+                if last.isNewer(than: before) { return last }
                 // Only the messages arrived, so keep the last departures.
                 result = LoadedBoard(board: Board(departures: last.board.departures, disruptions: board.disruptions),
-                                     fetched: last.fetched, attempted: now, failure: problem)
+                                     fetched: last.fetched, messagesFetched: now, attempted: now, failure: problem)
             } else {
-                result = LoadedBoard(board: board, fetched: now, attempted: now)
+                result = LoadedBoard(board: board, fetched: now, messagesFetched: now, attempted: now)
             }
         } catch {
             let failure = Entur.message(for: error)
             guard let last = saved(at: now) else {
                 return LoadedBoard(board: Board(departures: [], disruptions: []),
-                                   fetched: now, attempted: now, failure: failure)
+                                   fetched: now, messagesFetched: now, attempted: now, failure: failure)
             }
-            result = LoadedBoard(board: last.board, fetched: last.fetched, attempted: now, failure: failure)
+            if last.isNewer(than: before) { return last }
+            result = LoadedBoard(board: last.board, fetched: last.fetched, messagesFetched: last.messagesFetched,
+                                 attempted: now, failure: failure)
         }
         defaults.set(try? JSONEncoder().encode(result), forKey: "board")
         return result
     }
 
+    /// The last board, if any of it is still recent enough to show.
     private func saved(at now: Date) -> LoadedBoard? {
         guard let data = defaults.data(forKey: "board"),
               let last = try? JSONDecoder().decode(LoadedBoard.self, from: data),
-              Self.age(of: last.fetched, at: now) < Self.maxAge else { return nil }
+              Self.age(of: last.messagesFetched, at: now) < Self.maxAge else { return nil }
         return last
     }
 
@@ -59,10 +64,22 @@ struct LoadedBoard: Codable {
     let board: Board
     /// When the departures came from Entur.
     let fetched: Date
+    /// When the messages came from Entur. Later than `fetched` if the departures were missing that time.
+    let messagesFetched: Date
     /// When we last asked Entur, whether or not it worked.
     let attempted: Date
     /// Why the departures are older than the last attempt.
     var failure: String?
+
+    /// Whether another widget size fetched this since `before`. The sizes refresh at the same time and share the board.
+    fileprivate func isNewer(than before: Date?) -> Bool {
+        failure == nil && fetched != before
+    }
+
+    /// Whether there are departures ahead that are recent enough to show in place of missing ones.
+    fileprivate func hasDepartures(at date: Date) -> Bool {
+        BoardStore.age(of: fetched, at: date) < BoardStore.maxAge && board.departures.contains { $0.expected > date }
+    }
 
     /// When to ask Entur again. Counted from the last attempt, so that clicks don't postpone it.
     func nextRefresh(after now: Date) -> Date {
@@ -78,11 +95,9 @@ struct LoadedBoard: Codable {
         guard let failure else {
             return (Board(departures: ahead, disruptions: board.disruptions, problem: board.problem), nil)
         }
-        guard BoardStore.age(of: fetched, at: date) < BoardStore.maxAge else {
-            return (Board(departures: [], disruptions: []), failure)
-        }
-        guard !ahead.isEmpty else {
-            return (Board(departures: [], disruptions: board.disruptions), failure)
+        let disruptions = BoardStore.age(of: messagesFetched, at: date) < BoardStore.maxAge ? board.disruptions : []
+        guard hasDepartures(at: date) else {
+            return (Board(departures: [], disruptions: disruptions), failure)
         }
         // Saved times are no longer live.
         let departures = ahead.map {
@@ -91,6 +106,6 @@ struct LoadedBoard: Codable {
         let time = fetched.formatted(date: .omitted, time: .shortened)
         let problem = ["\(failure). Showing departures from \(time)", board.problem]
             .compactMap { $0 }.joined(separator: "\n")
-        return (Board(departures: departures, disruptions: board.disruptions, problem: problem), nil)
+        return (Board(departures: departures, disruptions: disruptions, problem: problem), nil)
     }
 }

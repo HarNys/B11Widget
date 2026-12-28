@@ -134,6 +134,43 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(loaded.nextRefresh(after: now), minute(5))
     }
 
+    func testNewMessagesOutliveSavedDepartures() async {
+        _ = await online(at: 0)
+        let loaded = await load(at: 58) { self.failedLookup }
+        let content = loaded.content(at: minute(60))
+        XCTAssertEqual(content.board.departures, [])
+        XCTAssertEqual(content.error, "Lookup failed")
+        XCTAssertEqual(content.board.disruptions, failedLookup.disruptions)
+
+        let retry = await offline(at: 63)
+        XCTAssertEqual(retry.content(at: minute(63)).error, "Couldn't reach Entur")
+        XCTAssertEqual(retry.content(at: minute(63)).board.disruptions, failedLookup.disruptions)
+        XCTAssertEqual(retry.content(at: minute(118)).board.disruptions, [])
+    }
+
+    // MARK: Several widget sizes at once
+
+    func testFailureDoesNotReplaceBoardFetchedMeanwhile() async {
+        _ = await online(at: 0)
+        // The other size starts slightly earlier and finishes first.
+        let loaded = await load(at: 10) {
+            _ = await self.online(at: 9.99)
+            throw URLError(.timedOut)
+        }
+        XCTAssertNil(loaded.content(at: minute(10)).board.problem)
+        XCTAssertEqual(loaded.content(at: minute(10)).board.departures.first?.realtime, true)
+        let clicked = await online(at: 11, reuseLast: true)
+        XCTAssertNil(clicked.content(at: minute(11)).board.problem)
+    }
+
+    func testFailedLookupDoesNotReplaceBoardFetchedMeanwhile() async {
+        let loaded = await load(at: 10) {
+            _ = await self.online(at: 9.99)
+            return self.failedLookup
+        }
+        XCTAssertNil(loaded.content(at: minute(10)).board.problem)
+    }
+
     // MARK: Helpers
 
     private var failedLookup: Board {
@@ -157,10 +194,10 @@ final class BoardStoreTests: XCTestCase {
     }
 
     private func load(at minutes: Double, reuseLast: Bool = false,
-                      fetch: @escaping () throws -> Board) async -> LoadedBoard {
+                      fetch: @escaping () async throws -> Board) async -> LoadedBoard {
         await BoardStore(defaults: defaults, fetch: {
             self.fetches += 1
-            return try fetch()
+            return try await fetch()
         }).load(reuseLast: reuseLast, at: minute(minutes))
     }
 }
