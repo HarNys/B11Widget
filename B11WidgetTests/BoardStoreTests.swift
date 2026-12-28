@@ -27,6 +27,19 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(loaded.nextRefresh(after: now), minute(10))
     }
 
+    func testFetchedMessagesAreShown() async {
+        let loaded = await load(at: 0) { Board(departures: self.board(sailings: [30]).departures, disruptions: [self.fog]) }
+        XCTAssertEqual(loaded.content(at: now).board.disruptions, [fog])
+    }
+
+    func testPartlyReadableBoardReplacesTheSavedOne() async {
+        _ = await online(at: 0)
+        let partial = Board(departures: board(sailings: [45]).departures, disruptions: [], problem: "1 unreadable")
+        let content = await load(at: 10) { partial }.content(at: minute(10))
+        XCTAssertEqual(content.board.departures, partial.departures)
+        XCTAssertEqual(content.board.problem, "1 unreadable")
+    }
+
     func testClickReusesBoardWithoutPostponingTheRefresh() async {
         _ = await online(at: 0)
         let loaded = await online(at: 8, reuseLast: true)
@@ -74,6 +87,22 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(loaded.nextRefresh(after: minute(20)), minute(25))
     }
 
+    func testOfflineKeepsDelaysAndCancellations() async {
+        func sailings(realtime: Bool) -> [Departure] {
+            [Departure(aimed: minute(30), expected: minute(35), realtime: realtime, cancelled: false),
+             Departure(aimed: minute(60), expected: minute(60), realtime: realtime, cancelled: true)]
+        }
+        _ = await load(at: 0) { Board(departures: sailings(realtime: true), disruptions: []) }
+        let loaded = await offline(at: 20)
+        XCTAssertEqual(loaded.content(at: minute(20)).board.departures, sailings(realtime: false))
+    }
+
+    func testDepartedSailingsAreLeftOutOffline() async {
+        _ = await online(at: 0)
+        let loaded = await offline(at: 20)
+        XCTAssertEqual(loaded.content(at: minute(31)).board.departures.map(\.expected), [minute(90)])
+    }
+
     func testClickWhileOfflineKeepsTheError() async {
         _ = await online(at: 0)
         _ = await offline(at: 20)
@@ -85,7 +114,7 @@ final class BoardStoreTests: XCTestCase {
     func testRepeatedFailuresDoNotMakeSavedDeparturesNewer() async {
         _ = await online(at: 0)
         _ = await offline(at: 30)
-        let loaded = await offline(at: 60)
+        let loaded = await offline(at: 58)
         let content = loaded.content(at: minute(60))
         XCTAssertEqual(content.board.departures, [])
         XCTAssertEqual(content.error, "Couldn't reach Entur")
@@ -122,10 +151,12 @@ final class BoardStoreTests: XCTestCase {
 
     func testFailedLookupKeepsSavedDeparturesAndNewMessages() async {
         _ = await online(at: 0)
-        let content = await load(at: 10) { self.failedLookup }.content(at: minute(10))
+        let loaded = await load(at: 10) { self.failedLookup }
+        let content = loaded.content(at: minute(10))
         XCTAssertEqual(content.board.departures.count, 2)
         XCTAssertEqual(content.board.disruptions, failedLookup.disruptions)
         XCTAssertEqual(content.board.problem?.hasPrefix("Lookup failed. Showing departures from"), true)
+        XCTAssertEqual(loaded.nextRefresh(after: minute(10)), minute(15))
     }
 
     func testFailedLookupWithNothingSavedKeepsItsProblem() async {
@@ -173,8 +204,10 @@ final class BoardStoreTests: XCTestCase {
 
     // MARK: Helpers
 
+    private let fog = Disruption(id: "1", summary: "Fog", details: nil)
+
     private var failedLookup: Board {
-        Board(departures: [], disruptions: [Disruption(id: "1", summary: "Fog", details: nil)], problem: "Lookup failed")
+        Board(departures: [], disruptions: [fog], problem: "Lookup failed")
     }
 
     private func minute(_ minutes: Double) -> Date { now.addingTimeInterval(minutes * 60) }
