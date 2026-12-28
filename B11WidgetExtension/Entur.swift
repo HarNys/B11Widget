@@ -21,6 +21,22 @@ struct Disruption: Codable, Hashable {
 struct Board: Codable {
     let departures: [Departure]
     let disruptions: [Disruption]
+    /// Set when some departures had to be left out, saying why.
+    var problem: String?
+}
+
+enum EnturError: LocalizedError {
+    case badStatus(Int)
+    case unknownStop
+    case unreadableTimes(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .badStatus(let status): "Entur answered with an error (HTTP \(status))"
+        case .unknownStop: "Entur doesn't know this stop"
+        case .unreadableTimes(let problem): problem
+        }
+    }
 }
 
 enum Entur {
@@ -55,7 +71,28 @@ enum Entur {
     }
     """
 
+    /// Fetches the board, logging anything that goes wrong.
     static func fetchBoard() async throws -> Board {
+        do {
+            let board = try board(from: await fetchData(), at: .now)
+            if let problem = board.problem { ErrorLog.write(problem) }
+            return board
+        } catch {
+            ErrorLog.write("\(message(for: error)): \(error)")
+            throw error
+        }
+    }
+
+    /// What to tell the user about an error from `fetchBoard()`.
+    static func message(for error: Error) -> String {
+        switch error {
+        case let error as EnturError: error.localizedDescription
+        case is DecodingError: "Couldn't read Entur's answer"
+        default: "Couldn't reach Entur"
+        }
+    }
+
+    private static func fetchData() async throws -> Data {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
@@ -67,17 +104,26 @@ enum Entur {
         ])
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-        }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else { throw EnturError.badStatus(http.statusCode) }
+        return data
+    }
 
+    /// Reads Entur's answer as it applies at `now`. Doesn't touch the network.
+    static func board(from data: Data, at now: Date) throws -> Board {
         let decoded = try JSONDecoder().decode(Response.self, from: data)
-        let calls = decoded.data.stopPlace?.estimatedCalls ?? []
+        // Entur answers an unknown stop with HTTP 200 and no stop place.
+        guard let stopPlace = decoded.data.stopPlace else { throw EnturError.unknownStop }
+        let calls = stopPlace.estimatedCalls
         let iso = ISO8601DateFormatter()
 
+        var unreadable: [String] = []
         let departures: [Departure] = calls.compactMap { call in
             guard let aimed = iso.date(from: call.aimedDepartureTime),
-                  let expected = iso.date(from: call.expectedDepartureTime) else { return nil }
+                  let expected = iso.date(from: call.expectedDepartureTime) else {
+                unreadable.append("\(call.aimedDepartureTime) / \(call.expectedDepartureTime)")
+                return nil
+            }
             return Departure(
                 aimed: aimed,
                 expected: expected,
@@ -86,8 +132,15 @@ enum Entur {
             )
         }
 
+        var problem: String?
+        if !unreadable.isEmpty {
+            let count = unreadable.count == 1 ? "1 departure" : "\(unreadable.count) departures"
+            let description = "Couldn't read the time of \(count): " + unreadable.joined(separator: ", ")
+            if departures.isEmpty { throw EnturError.unreadableTimes(description) }
+            problem = description
+        }
+
         // Line-wide messages plus ones attached to individual sailings, deduplicated.
-        let now = Date()
         var seen = Set<String>()
         let situations = (decoded.data.line?.situations ?? []) + calls.flatMap { $0.situations ?? [] }
         let disruptions: [Disruption] = situations.compactMap { situation in
@@ -102,7 +155,7 @@ enum Entur {
             return Disruption(id: situation.id, summary: summary, details: details.isEmpty ? nil : details)
         }
 
-        return Board(departures: departures, disruptions: disruptions)
+        return Board(departures: departures, disruptions: disruptions, problem: problem)
     }
 
     /// English if available, otherwise the first language. Entur sends empty strings for missing texts.

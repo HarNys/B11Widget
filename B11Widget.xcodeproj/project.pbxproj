@@ -37,6 +37,7 @@
 /* Begin PBXFileReference section */
 		B11000000000000000000010 /* B11 Departures.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "B11 Departures.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B11000000000000000000011 /* B11WidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = B11WidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B11000000000000000000012 /* B11WidgetTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = B11WidgetTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -55,6 +56,14 @@
 			);
 			target = B11000000000000000000020 /* B11Departures */;
 		};
+		B11000000000000000000062 /* Exceptions for "B11WidgetExtension" folder in "B11WidgetTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Entur.swift,
+				ErrorLog.swift,
+			);
+			target = B11000000000000000000022 /* B11WidgetTests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -70,8 +79,14 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				B11000000000000000000060 /* Exceptions for "B11WidgetExtension" folder in "B11WidgetExtension" target */,
+				B11000000000000000000062 /* Exceptions for "B11WidgetExtension" folder in "B11WidgetTests" target */,
 			);
 			path = B11WidgetExtension;
+			sourceTree = "<group>";
+		};
+		B11000000000000000000072 /* B11WidgetTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = B11WidgetTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -91,6 +106,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B11000000000000000000082 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -99,6 +121,7 @@
 			children = (
 				B11000000000000000000070 /* B11Departures */,
 				B11000000000000000000071 /* B11WidgetExtension */,
+				B11000000000000000000072 /* B11WidgetTests */,
 				B11000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -108,6 +131,7 @@
 			children = (
 				B11000000000000000000010 /* B11 Departures.app */,
 				B11000000000000000000011 /* B11WidgetExtension.appex */,
+				B11000000000000000000012 /* B11WidgetTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -157,6 +181,26 @@
 			productReference = B11000000000000000000011 /* B11WidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B11000000000000000000022 /* B11WidgetTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B110000000000000000000A3 /* Build configuration list for PBXNativeTarget "B11WidgetTests" */;
+			buildPhases = (
+				B11000000000000000000092 /* Sources */,
+				B11000000000000000000082 /* Frameworks */,
+				B110000000000000000000B2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B11000000000000000000072 /* B11WidgetTests */,
+			);
+			name = B11WidgetTests;
+			productName = B11WidgetTests;
+			productReference = B11000000000000000000012 /* B11WidgetTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -172,6 +216,9 @@
 					};
 					B11000000000000000000021 = {
 						CreatedOnToolsVersion = 27.1;
+					};
+					B11000000000000000000022 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -191,6 +238,7 @@
 			targets = (
 				B11000000000000000000020 /* B11Departures */,
 				B11000000000000000000021 /* B11WidgetExtension */,
+				B11000000000000000000022 /* B11WidgetTests */,
 			);
 		};
 /* End PBXProject section */
@@ -210,6 +258,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B110000000000000000000B2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -221,6 +276,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B11000000000000000000091 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B11000000000000000000092 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -357,6 +419,28 @@
 			};
 			name = Release;
 		};
+		B110000000000000000000D6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 4;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = no.nystad.B11WidgetTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		B110000000000000000000D7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 4;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = no.nystad.B11WidgetTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -383,6 +467,15 @@
 			buildConfigurations = (
 				B110000000000000000000D0 /* Debug */,
 				B110000000000000000000D1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B110000000000000000000A3 /* Build configuration list for PBXNativeTarget "B11WidgetTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B110000000000000000000D6 /* Debug */,
+				B110000000000000000000D7 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
