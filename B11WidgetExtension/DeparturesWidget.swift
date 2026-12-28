@@ -1,28 +1,6 @@
 import SwiftUI
 import WidgetKit
 
-struct DeparturesEntry: TimelineEntry {
-    let date: Date
-    let departures: [Departure]
-    let disruptions: [Disruption]
-    /// Why there is nothing to show.
-    let error: String?
-    /// What is missing from the departures or messages.
-    var problem: String?
-    var panel: Panel?
-
-    /// Shown in place of the departures. Without any, a problem means we can't say there are no more sailings.
-    var blockingError: String? { error ?? (departures.isEmpty ? problem : nil) }
-}
-
-extension DeparturesEntry {
-    init(_ loaded: LoadedBoard, at date: Date, panel: Panel? = nil) {
-        let (board, error) = loaded.content(at: date)
-        self.init(date: date, departures: board.departures, disruptions: board.disruptions,
-                  error: error, problem: board.problem, panel: panel)
-    }
-}
-
 struct DeparturesProvider: TimelineProvider {
     func placeholder(in context: Context) -> DeparturesEntry {
         DeparturesEntry(date: .now, departures: Self.sample, disruptions: [], error: nil)
@@ -67,12 +45,10 @@ struct DeparturesWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if entry.panel == .messages && !entry.disruptions.isEmpty {
-                messages
-            } else if entry.panel == .problem, entry.blockingError == nil, let problem = entry.problem {
-                panel { Text(problem) }
-            } else {
-                departures
+            switch entry.content(for: family) {
+            case .messages(let disruptions): messages(disruptions)
+            case .problem(let problem): panel { Text(problem) }
+            case .departures(let sailings, let banner): departures(sailings, banner: banner)
             }
         }
         .containerBackground(for: .widget) {
@@ -84,37 +60,43 @@ struct DeparturesWidgetView: View {
     }
 
     @ViewBuilder
-    private var departures: some View {
-        if let disruption = entry.disruptions.first {
+    private func departures(_ sailings: Sailings, banner: String?) -> some View {
+        if let banner {
             Button(intent: ShowPanelIntent(family: family, panel: .messages)) {
-                disruptionBanner(disruption)
+                disruptionBanner(banner)
             }
             .buttonStyle(.plain)
         }
-        if let error = entry.blockingError {
+        switch sailings {
+        case .error(let error):
             Spacer()
             Label(error, systemImage: "wifi.exclamationmark")
                 .font(.caption)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(.secondary)
             Spacer()
-        } else if entry.departures.isEmpty {
+        case .noMoreToday:
             Spacer()
             Text("No more sailings today")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-        } else if family == .systemSmall {
-            smallBody
-        } else {
-            listBody
+        case .allCancelled:
+            Spacer()
+            Text("Upcoming sailings cancelled")
+                .font(.caption.bold())
+                .foregroundStyle(.orange)
+            Spacer()
+        case .next(let sailing):
+            nextSailing(sailing)
+        case .list(let rows):
+            list(rows)
         }
     }
 
-    /// Full text of every message.
-    private var messages: some View {
+    private func messages(_ disruptions: [Disruption]) -> some View {
         panel {
-            ForEach(entry.disruptions, id: \.id) { disruption in
+            ForEach(disruptions, id: \.id) { disruption in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(disruption.summary)
                         .fontWeight(.semibold)
@@ -155,7 +137,7 @@ struct DeparturesWidgetView: View {
                 .font(.caption)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if entry.problem != nil && entry.blockingError == nil {
+            if entry.headerProblem != nil {
                 Spacer(minLength: 0)
                 Button(intent: ShowPanelIntent(family: family, panel: entry.panel == .problem ? nil : .problem)) {
                     Image(systemName: "exclamationmark.circle.fill")
@@ -169,11 +151,10 @@ struct DeparturesWidgetView: View {
         }
     }
 
-    private func disruptionBanner(_ disruption: Disruption) -> some View {
-        let more = entry.disruptions.count - 1
-        return HStack(alignment: .top, spacing: 4) {
+    private func disruptionBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 4) {
             Image(systemName: "exclamationmark.triangle.fill")
-            Text(more > 0 ? "\(disruption.summary) (+\(more) more)" : disruption.summary)
+            Text(text)
                 .lineLimit(family == .systemSmall ? 2 : 1)
             Image(systemName: "chevron.right")
         }
@@ -182,85 +163,57 @@ struct DeparturesWidgetView: View {
         .foregroundStyle(.yellow)
     }
 
-    @ViewBuilder
-    private var smallBody: some View {
-        // Count down to the next boat that actually sails; mention cancelled ones before it.
-        if let index = entry.departures.firstIndex(where: { !$0.cancelled }) {
-            let next = entry.departures[index]
-            let skipped = entry.departures[..<index]
-            let later = entry.departures[(index + 1)...].filter { !$0.cancelled }
-            VStack(alignment: .leading, spacing: 2) {
-                Spacer(minLength: 0)
-                Text(countdown(to: next))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(statusLine(for: next))
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.8))
-                Spacer(minLength: 0)
-                if !skipped.isEmpty {
-                    Text(skipped.map { $0.aimed.formatted(date: .omitted, time: .shortened) }
-                        .joined(separator: ", ") + " cancelled")
-                        .font(.caption2.bold())
-                        .foregroundStyle(.orange)
-                } else if !later.isEmpty {
-                    Text("Then " + later.prefix(2)
-                        .map { $0.expected.formatted(date: .omitted, time: .shortened) }
-                        .joined(separator: ", "))
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
+    private func nextSailing(_ sailing: NextSailing) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Spacer(minLength: 0)
+            Text(sailing.countdown)
+                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(sailing.status)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.8))
+            Spacer(minLength: 0)
+            switch sailing.note {
+            case .cancelled(let text):
+                Text(text)
+                    .font(.caption2.bold())
+                    .foregroundStyle(.orange)
+            case .later(let text):
+                Text(text)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.7))
+            case nil:
+                EmptyView()
             }
-        } else {
-            Spacer()
-            Text("Upcoming sailings cancelled")
-                .font(.caption.bold())
-                .foregroundStyle(.orange)
-            Spacer()
         }
     }
 
-    private var listBody: some View {
-        let rows = (family == .systemLarge ? 8 : 4) - (entry.disruptions.isEmpty ? 0 : 1)
-        return VStack(spacing: 4) {
-            ForEach(entry.departures.prefix(rows), id: \.self) { departure in
+    private func list(_ rows: [SailingRow]) -> some View {
+        VStack(spacing: 4) {
+            ForEach(rows) { row in
                 HStack {
-                    Text(departure.expected.formatted(date: .omitted, time: .shortened))
+                    Text(row.time)
                         .font(.body.monospacedDigit().bold())
-                    if departure.delayMinutes > 0 {
-                        Text("+\(departure.delayMinutes)")
+                    if let delay = row.delay {
+                        Text(delay)
                             .font(.caption.bold())
                             .foregroundStyle(.orange)
                     }
-                    if departure.realtime {
+                    if row.live {
                         Image(systemName: "dot.radiowaves.left.and.right")
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer()
-                    Text(departure.cancelled ? "Cancelled" : countdown(to: departure))
+                    Text(row.status)
                         .font(.body.monospacedDigit())
-                        .foregroundStyle(departure.cancelled ? .red : .white.opacity(0.75))
+                        .foregroundStyle(row.cancelled ? .red : .white.opacity(0.75))
                 }
-                .strikethrough(departure.cancelled)
+                .strikethrough(row.cancelled)
             }
             Spacer(minLength: 0)
         }
-    }
-
-    private func countdown(to departure: Departure) -> String {
-        let minutes = Int(departure.expected.timeIntervalSince(entry.date) / 60)
-        if minutes < 1 { return "Now" }
-        if minutes < 60 { return "\(minutes) min" }
-        let rest = minutes % 60
-        return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
-    }
-
-    private func statusLine(for departure: Departure) -> String {
-        let time = departure.expected.formatted(date: .omitted, time: .shortened)
-        if departure.delayMinutes > 0 { return "\(time) · \(departure.delayMinutes) min late" }
-        return departure.realtime ? "\(time) · live" : "\(time) · scheduled"
     }
 }
 
