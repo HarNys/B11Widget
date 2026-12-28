@@ -6,6 +6,7 @@ A macOS desktop widget showing the next B11 boats from Lysaker brygge to Nesoddt
 - Cancelled sailings are struck through, and the small widget skips them
 - Ruter disruption messages appear as a yellow line under the header. Click it to read the full message, and click the message to go back
 - If some departures can't be read, an orange symbol appears in the header. Click it to see the error
+- If Entur can't be reached, the last departures stay up for an hour, with the same orange symbol
 - Small, medium and large sizes
 
 ## Install

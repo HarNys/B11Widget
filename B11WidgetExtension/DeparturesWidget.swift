@@ -15,6 +15,14 @@ struct DeparturesEntry: TimelineEntry {
     var blockingError: String? { error ?? (departures.isEmpty ? problem : nil) }
 }
 
+extension DeparturesEntry {
+    init(_ loaded: LoadedBoard, at date: Date, panel: Panel? = nil) {
+        let (board, error) = loaded.content(at: date)
+        self.init(date: date, departures: board.departures, disruptions: board.disruptions,
+                  error: error, problem: board.problem, panel: panel)
+    }
+}
+
 struct DeparturesProvider: TimelineProvider {
     func placeholder(in context: Context) -> DeparturesEntry {
         DeparturesEntry(date: .now, departures: Self.sample, disruptions: [], error: nil)
@@ -26,51 +34,23 @@ struct DeparturesProvider: TimelineProvider {
             return
         }
         Task {
-            do {
-                let board = try await Entur.fetchBoard()
-                completion(DeparturesEntry(date: .now, departures: board.departures,
-                                           disruptions: board.disruptions, error: nil,
-                                           problem: board.problem))
-            } catch {
-                completion(DeparturesEntry(date: .now, departures: [], disruptions: [],
-                                           error: Entur.message(for: error)))
-            }
+            let loaded = await BoardStore().load()
+            completion(DeparturesEntry(loaded, at: .now))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DeparturesEntry>) -> Void) {
         Task {
             let now = Date()
-            do {
-                let board: Board
-                if let cached = WidgetState.boardForToggle() {
-                    board = cached
-                } else {
-                    board = try await Entur.fetchBoard()
-                    WidgetState.cache(board)
-                }
-                let shown = WidgetState.panel(family: context.family)
-                // One entry per minute so the countdown ticks between network refreshes.
-                let start = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
-                let entries = (0..<15).map { offset in
-                    let date = start.addingTimeInterval(TimeInterval(offset * 60))
-                    return DeparturesEntry(
-                        date: date,
-                        departures: board.departures.filter { $0.expected > date },
-                        disruptions: board.disruptions,
-                        error: nil,
-                        problem: board.problem,
-                        panel: shown.flatMap { date < $0.until ? $0.panel : nil }
-                    )
-                }
-                // Try again sooner when the departures are missing, like after an error.
-                let minutes = board.departures.isEmpty && board.problem != nil ? 5 : 10
-                completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(TimeInterval(minutes * 60)))))
-            } catch {
-                let entry = DeparturesEntry(date: now, departures: [], disruptions: [],
-                                            error: Entur.message(for: error))
-                completion(Timeline(entries: [entry], policy: .after(now.addingTimeInterval(5 * 60))))
+            let loaded = await BoardStore().load(reuseLast: WidgetState.justClicked, at: now)
+            let shown = WidgetState.panel(family: context.family)
+            // One entry per minute so the countdown ticks between network refreshes.
+            let start = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
+            let entries = (0..<15).map { offset in
+                let date = start.addingTimeInterval(TimeInterval(offset * 60))
+                return DeparturesEntry(loaded, at: date, panel: shown.flatMap { date < $0.until ? $0.panel : nil })
             }
+            completion(Timeline(entries: entries, policy: .after(loaded.nextRefresh(after: now))))
         }
     }
 
