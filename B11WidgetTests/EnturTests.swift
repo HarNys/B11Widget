@@ -62,6 +62,22 @@ final class EnturTests: XCTestCase {
         }
     }
 
+    func testFailedLookupKeepsTheLineMessages() throws {
+        func read(_ situations: [[String: Any]]) throws -> Board {
+            let answer: [String: Any] = ["errors": [["message": "Timeout"]],
+                                         "data": ["line": ["situations": situations], "stopPlace": NSNull()]]
+            return try Entur.board(from: JSONSerialization.data(withJSONObject: answer), at: now)
+        }
+
+        let board = try read([situation("a")])
+        XCTAssertEqual(board.departures, [])
+        XCTAssertEqual(board.disruptions.map(\.id), ["a"])
+        XCTAssertEqual(board.problem, "Entur couldn't look up the departures: Timeout")
+
+        // Nothing worth showing when the message has expired.
+        XCTAssertThrowsError(try read([situation("a", end: "2026-12-28T14:59:00+01:00")]))
+    }
+
     func testErrorAlongsideDeparturesIsAProblem() throws {
         let answer = #"{"errors": [{"message": "Timeout"}], "data": {"line": null, "stopPlace": {"estimatedCalls": []}}}"#
         XCTAssertEqual(try Entur.board(from: Data(answer.utf8), at: now).problem, "Entur reported an error: Timeout")

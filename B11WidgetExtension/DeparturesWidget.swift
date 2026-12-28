@@ -63,7 +63,9 @@ struct DeparturesProvider: TimelineProvider {
                         panel: shown.flatMap { date < $0.until ? $0.panel : nil }
                     )
                 }
-                completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(10 * 60))))
+                // Try again sooner when the departures are missing, like after an error.
+                let minutes = board.departures.isEmpty && board.problem != nil ? 5 : 10
+                completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(TimeInterval(minutes * 60)))))
             } catch {
                 let entry = DeparturesEntry(date: now, departures: [], disruptions: [],
                                             error: Entur.message(for: error))

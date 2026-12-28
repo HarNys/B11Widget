@@ -115,10 +115,9 @@ enum Entur {
         let decoded = try JSONDecoder().decode(Response.self, from: data)
         let errors = (decoded.errors ?? []).map(\.message)
         // Both an unknown stop and a failed lookup give HTTP 200 and no stop place. Only a failure has errors.
-        guard let data = decoded.data, let stopPlace = data.stopPlace else {
-            throw decoded.data != nil && errors.isEmpty ? EnturError.unknownStop : EnturError.failed(errors)
-        }
-        let calls = stopPlace.estimatedCalls
+        guard let data = decoded.data else { throw EnturError.failed(errors) }
+        if data.stopPlace == nil && errors.isEmpty { throw EnturError.unknownStop }
+        let calls = data.stopPlace?.estimatedCalls ?? []
         let iso = ISO8601DateFormatter()
 
         var unreadable: [String] = []
@@ -142,7 +141,8 @@ enum Entur {
             problems.append("Couldn't read the time of \(count): " + unreadable.joined(separator: ", "))
         }
         if !errors.isEmpty {
-            problems.append("Entur reported an error: " + errors.joined(separator: ", "))
+            let what = data.stopPlace == nil ? "Entur couldn't look up the departures" : "Entur reported an error"
+            problems.append("\(what): " + errors.joined(separator: ", "))
         }
 
         // Line-wide messages plus ones attached to individual sailings, deduplicated.
@@ -160,6 +160,8 @@ enum Entur {
             return Disruption(id: situation.id, summary: summary, details: details.isEmpty ? nil : details)
         }
 
+        // A failed lookup can still come with messages for the line, which are worth showing.
+        if data.stopPlace == nil && disruptions.isEmpty { throw EnturError.failed(errors) }
         return Board(departures: departures, disruptions: disruptions,
                      problem: problems.isEmpty ? nil : problems.joined(separator: "\n"))
     }
