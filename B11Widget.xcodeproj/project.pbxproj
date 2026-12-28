@@ -60,6 +60,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				BoardStore.swift,
+				DeparturesEntry.swift,
 				Entur.swift,
 				ErrorLog.swift,
 			);

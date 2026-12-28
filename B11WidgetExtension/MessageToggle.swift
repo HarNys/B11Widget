@@ -2,11 +2,6 @@ import AppIntents
 import Foundation
 import WidgetKit
 
-/// Text that can temporarily take the place of the departures.
-enum Panel: String {
-    case messages, problem
-}
-
 /// Switches one widget size between departures and a panel.
 struct ShowPanelIntent: AppIntent {
     static let title: LocalizedStringResource = "Show B11 details"
