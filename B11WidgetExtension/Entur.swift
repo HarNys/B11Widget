@@ -16,9 +16,11 @@ struct Departure: Codable, Hashable {
 struct Disruption: Codable, Hashable {
     let id: String
     let summary: String
+    /// Full message text, including Ruter's advice when there is any.
+    let details: String?
 }
 
-struct Board {
+struct Board: Codable {
     let departures: [Departure]
     let disruptions: [Disruption]
 }
@@ -51,6 +53,8 @@ enum Entur {
     fragment situation on PtSituationElement {
       id
       summary { value language }
+      description { value language }
+      advice { value language }
       validityPeriod { startTime endTime }
     }
     """
@@ -97,12 +101,20 @@ enum Entur {
             if let end = situation.validityPeriod?.endTime.flatMap(iso.date(from:)), end < now { return nil }
             if let start = situation.validityPeriod?.startTime.flatMap(iso.date(from:)),
                start > now.addingTimeInterval(86400) { return nil }
-            let texts = situation.summary ?? []
-            guard let text = (texts.first { $0.language == "en" } ?? texts.first)?.value else { return nil }
-            return Disruption(id: situation.id, summary: text)
+            let details = [preferredText(situation.description), preferredText(situation.advice)]
+                .compactMap { $0 }
+                .joined(separator: "\n")
+            guard let summary = preferredText(situation.summary) else { return nil }
+            return Disruption(id: situation.id, summary: summary, details: details.isEmpty ? nil : details)
         }
 
         return Board(departures: departures, disruptions: disruptions)
+    }
+
+    /// English if available, otherwise the first language. Entur sends empty strings for missing texts.
+    private static func preferredText(_ texts: [Response.Situation.Text]?) -> String? {
+        let filled = (texts ?? []).filter { !$0.value.isEmpty }
+        return (filled.first { $0.language == "en" } ?? filled.first)?.value
     }
 
     private struct Response: Decodable {
@@ -123,6 +135,8 @@ enum Entur {
             }
             let id: String
             let summary: [Text]?
+            let description: [Text]?
+            let advice: [Text]?
             let validityPeriod: Validity?
         }
         struct Call: Decodable {

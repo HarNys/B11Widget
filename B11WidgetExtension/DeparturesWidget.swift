@@ -6,6 +6,7 @@ struct DeparturesEntry: TimelineEntry {
     let departures: [Departure]
     let disruptions: [Disruption]
     let error: String?
+    var showsMessages = false
 }
 
 struct DeparturesProvider: TimelineProvider {
@@ -29,7 +30,14 @@ struct DeparturesProvider: TimelineProvider {
         Task {
             let now = Date()
             do {
-                let board = try await Entur.fetchBoard()
+                let board: Board
+                if let cached = WidgetState.boardForToggle() {
+                    board = cached
+                } else {
+                    board = try await Entur.fetchBoard()
+                    WidgetState.cache(board)
+                }
+                let messagesUntil = WidgetState.messagesShownUntil(family: context.family)
                 // One entry per minute so the countdown ticks between network refreshes.
                 let start = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
                 let entries = (0..<15).map { offset in
@@ -38,7 +46,8 @@ struct DeparturesProvider: TimelineProvider {
                         date: date,
                         departures: board.departures.filter { $0.expected > date },
                         disruptions: board.disruptions,
-                        error: nil
+                        error: nil,
+                        showsMessages: date < messagesUntil
                     )
                 }
                 completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(10 * 60))))
@@ -64,25 +73,10 @@ struct DeparturesWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if let disruption = entry.disruptions.first {
-                disruptionBanner(disruption)
-            }
-            if let error = entry.error {
-                Spacer()
-                Label(error, systemImage: "wifi.exclamationmark")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            } else if entry.departures.isEmpty {
-                Spacer()
-                Text("No more sailings today")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            } else if family == .systemSmall {
-                smallBody
+            if entry.showsMessages && !entry.disruptions.isEmpty {
+                messages
             } else {
-                listBody
+                departures
             }
         }
         .containerBackground(for: .widget) {
@@ -91,6 +85,57 @@ struct DeparturesWidgetView: View {
                            startPoint: .top, endPoint: .bottom)
         }
         .foregroundStyle(.white)
+    }
+
+    @ViewBuilder
+    private var departures: some View {
+        if let disruption = entry.disruptions.first {
+            Button(intent: ShowMessagesIntent(family: family, show: true)) {
+                disruptionBanner(disruption)
+            }
+            .buttonStyle(.plain)
+        }
+        if let error = entry.error {
+            Spacer()
+            Label(error, systemImage: "wifi.exclamationmark")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+        } else if entry.departures.isEmpty {
+            Spacer()
+            Text("No more sailings today")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+        } else if family == .systemSmall {
+            smallBody
+        } else {
+            listBody
+        }
+    }
+
+    /// Full text of every message. Clicking anywhere in it goes back to the departures.
+    private var messages: some View {
+        Button(intent: ShowMessagesIntent(family: family, show: false)) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(entry.disruptions, id: \.id) { disruption in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(disruption.summary)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.yellow)
+                        if let details = disruption.details {
+                            Text(details)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .font(family == .systemSmall ? .caption2 : .callout)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {
@@ -115,7 +160,9 @@ struct DeparturesWidgetView: View {
             Image(systemName: "exclamationmark.triangle.fill")
             Text(more > 0 ? "\(disruption.summary) (+\(more) more)" : disruption.summary)
                 .lineLimit(family == .systemSmall ? 2 : 1)
+            Image(systemName: "chevron.right")
         }
+        .contentShape(Rectangle())
         .font(.caption2.weight(.semibold))
         .foregroundStyle(.yellow)
     }
