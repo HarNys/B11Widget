@@ -2,30 +2,36 @@ import AppIntents
 import Foundation
 import WidgetKit
 
-/// Switches one widget size between departures and the full disruption messages.
-struct ShowMessagesIntent: AppIntent {
-    static let title: LocalizedStringResource = "Show B11 messages"
+/// Text that can temporarily take the place of the departures.
+enum Panel: String {
+    case messages, problem
+}
+
+/// Switches one widget size between departures and a panel.
+struct ShowPanelIntent: AppIntent {
+    static let title: LocalizedStringResource = "Show B11 details"
     static let isDiscoverable = false
 
     @Parameter(title: "Widget size") var family: Int
-    @Parameter(title: "Show") var show: Bool
+    /// A `Panel`, or nil to go back to the departures.
+    @Parameter(title: "Panel") var panel: String?
 
     init() {}
 
-    init(family: WidgetFamily, show: Bool) {
+    init(family: WidgetFamily, panel: Panel?) {
         self.family = family.rawValue
-        self.show = show
+        self.panel = panel?.rawValue
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetState.setMessages(shown: show, family: family)
+        WidgetState.show(panel.flatMap(Panel.init), family: family)
         return .result()
     }
 }
 
 enum WidgetState {
-    /// Messages close by themselves so the widget doesn't stay stuck without departures.
-    private static let messageDuration: TimeInterval = 2 * 60
+    /// Panels close by themselves so the widget doesn't stay stuck without departures.
+    private static let panelDuration: TimeInterval = 2 * 60
     private static let defaults = UserDefaults.standard
 
     private struct CachedBoard: Codable {
@@ -33,14 +39,17 @@ enum WidgetState {
         let fetched: Date
     }
 
-    static func setMessages(shown: Bool, family: Int) {
+    static func show(_ panel: Panel?, family: Int) {
         let now = Date()
-        defaults.set(shown ? now.addingTimeInterval(messageDuration) : nil, forKey: "messagesUntil.\(family)")
+        defaults.set(panel?.rawValue, forKey: "panel.\(family)")
+        defaults.set(panel == nil ? nil : now.addingTimeInterval(panelDuration), forKey: "panelUntil.\(family)")
         defaults.set(now, forKey: "lastToggle")
     }
 
-    static func messagesShownUntil(family: WidgetFamily) -> Date {
-        defaults.object(forKey: "messagesUntil.\(family.rawValue)") as? Date ?? .distantPast
+    static func panel(family: WidgetFamily) -> (panel: Panel, until: Date)? {
+        guard let panel = defaults.string(forKey: "panel.\(family.rawValue)").flatMap(Panel.init),
+              let until = defaults.object(forKey: "panelUntil.\(family.rawValue)") as? Date else { return nil }
+        return (panel, until)
     }
 
     static func cache(_ board: Board) {

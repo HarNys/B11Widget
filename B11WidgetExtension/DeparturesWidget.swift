@@ -5,8 +5,14 @@ struct DeparturesEntry: TimelineEntry {
     let date: Date
     let departures: [Departure]
     let disruptions: [Disruption]
+    /// Why there is nothing to show.
     let error: String?
-    var showsMessages = false
+    /// What is missing from the departures or messages.
+    var problem: String?
+    var panel: Panel?
+
+    /// Shown in place of the departures. Without any, a problem means we can't say there are no more sailings.
+    var blockingError: String? { error ?? (departures.isEmpty ? problem : nil) }
 }
 
 struct DeparturesProvider: TimelineProvider {
@@ -20,9 +26,15 @@ struct DeparturesProvider: TimelineProvider {
             return
         }
         Task {
-            let board = (try? await Entur.fetchBoard()) ?? Board(departures: Self.sample, disruptions: [])
-            completion(DeparturesEntry(date: .now, departures: board.departures,
-                                       disruptions: board.disruptions, error: nil))
+            do {
+                let board = try await Entur.fetchBoard()
+                completion(DeparturesEntry(date: .now, departures: board.departures,
+                                           disruptions: board.disruptions, error: nil,
+                                           problem: board.problem))
+            } catch {
+                completion(DeparturesEntry(date: .now, departures: [], disruptions: [],
+                                           error: Entur.message(for: error)))
+            }
         }
     }
 
@@ -37,7 +49,7 @@ struct DeparturesProvider: TimelineProvider {
                     board = try await Entur.fetchBoard()
                     WidgetState.cache(board)
                 }
-                let messagesUntil = WidgetState.messagesShownUntil(family: context.family)
+                let shown = WidgetState.panel(family: context.family)
                 // One entry per minute so the countdown ticks between network refreshes.
                 let start = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
                 let entries = (0..<15).map { offset in
@@ -47,13 +59,16 @@ struct DeparturesProvider: TimelineProvider {
                         departures: board.departures.filter { $0.expected > date },
                         disruptions: board.disruptions,
                         error: nil,
-                        showsMessages: date < messagesUntil
+                        problem: board.problem,
+                        panel: shown.flatMap { date < $0.until ? $0.panel : nil }
                     )
                 }
-                completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(10 * 60))))
+                // Try again sooner when the departures are missing, like after an error.
+                let minutes = board.departures.isEmpty && board.problem != nil ? 5 : 10
+                completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(TimeInterval(minutes * 60)))))
             } catch {
                 let entry = DeparturesEntry(date: now, departures: [], disruptions: [],
-                                            error: "Couldn't reach Entur")
+                                            error: Entur.message(for: error))
                 completion(Timeline(entries: [entry], policy: .after(now.addingTimeInterval(5 * 60))))
             }
         }
@@ -72,8 +87,10 @@ struct DeparturesWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if entry.showsMessages && !entry.disruptions.isEmpty {
+            if entry.panel == .messages && !entry.disruptions.isEmpty {
                 messages
+            } else if entry.panel == .problem, entry.blockingError == nil, let problem = entry.problem {
+                panel { Text(problem) }
             } else {
                 departures
             }
@@ -89,15 +106,16 @@ struct DeparturesWidgetView: View {
     @ViewBuilder
     private var departures: some View {
         if let disruption = entry.disruptions.first {
-            Button(intent: ShowMessagesIntent(family: family, show: true)) {
+            Button(intent: ShowPanelIntent(family: family, panel: .messages)) {
                 disruptionBanner(disruption)
             }
             .buttonStyle(.plain)
         }
-        if let error = entry.error {
+        if let error = entry.blockingError {
             Spacer()
             Label(error, systemImage: "wifi.exclamationmark")
                 .font(.caption)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(.secondary)
             Spacer()
         } else if entry.departures.isEmpty {
@@ -113,20 +131,27 @@ struct DeparturesWidgetView: View {
         }
     }
 
-    /// Full text of every message. Clicking anywhere in it goes back to the departures.
+    /// Full text of every message.
     private var messages: some View {
-        Button(intent: ShowMessagesIntent(family: family, show: false)) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(entry.disruptions, id: \.id) { disruption in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(disruption.summary)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.yellow)
-                        if let details = disruption.details {
-                            Text(details)
-                        }
+        panel {
+            ForEach(entry.disruptions, id: \.id) { disruption in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(disruption.summary)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.yellow)
+                    if let details = disruption.details {
+                        Text(details)
                     }
                 }
+            }
+        }
+    }
+
+    /// Text in place of the departures. Clicking anywhere in it goes back to them.
+    private func panel(@ViewBuilder content: () -> some View) -> some View {
+        Button(intent: ShowPanelIntent(family: family, panel: nil)) {
+            VStack(alignment: .leading, spacing: 6) {
+                content()
                 Spacer(minLength: 0)
             }
             .font(family == .systemSmall ? .caption2 : .callout)
@@ -150,6 +175,17 @@ struct DeparturesWidgetView: View {
                 .font(.caption)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+            if entry.problem != nil && entry.blockingError == nil {
+                Spacer(minLength: 0)
+                Button(intent: ShowPanelIntent(family: family, panel: entry.panel == .problem ? nil : .problem)) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show error")
+            }
         }
     }
 

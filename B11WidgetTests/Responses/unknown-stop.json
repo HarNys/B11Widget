@@ -1,0 +1,34 @@
+{
+  "data": {
+    "line": {
+      "situations": [
+        {
+          "id": "UHRTaXR1YXRpb25FbGVtZW50OlJVVDpTaXR1YXRpb25OdW1iZXI6MjAyNi04MDA3OS0xMw",
+          "summary": [
+            {
+              "value": "Ruteendring i juleferien",
+              "language": "no"
+            }
+          ],
+          "description": [
+            {
+              "value": "I juleferien fra og med 24. desember til og med 3. januar er det endrede avgangstider på enkelte linjer. Benytt reiseplanlegger for å se oppdaterte avgangstider.",
+              "language": "no"
+            }
+          ],
+          "advice": [
+            {
+              "value": "",
+              "language": null
+            }
+          ],
+          "validityPeriod": {
+            "startTime": "2026-12-24T00:00:00+01:00",
+            "endTime": "2027-01-03T23:59:00+01:00"
+          }
+        }
+      ]
+    },
+    "stopPlace": null
+  }
+}

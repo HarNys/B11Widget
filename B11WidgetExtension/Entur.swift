@@ -21,6 +21,23 @@ struct Disruption: Codable, Hashable {
 struct Board: Codable {
     let departures: [Departure]
     let disruptions: [Disruption]
+    /// Set when something in Entur's answer is missing or unreadable, saying what.
+    var problem: String?
+}
+
+enum EnturError: LocalizedError {
+    case badStatus(Int)
+    case unknownStop
+    /// Entur reported errors instead of an answer.
+    case failed([String])
+
+    var errorDescription: String? {
+        switch self {
+        case .badStatus(let status): "Entur answered with an error (HTTP \(status))"
+        case .unknownStop: "Entur doesn't know this stop"
+        case .failed: "Entur couldn't look up the departures"
+        }
+    }
 }
 
 enum Entur {
@@ -55,7 +72,28 @@ enum Entur {
     }
     """
 
+    /// Fetches the board, logging anything that goes wrong.
     static func fetchBoard() async throws -> Board {
+        do {
+            let board = try board(from: await fetchData(), at: .now)
+            if let problem = board.problem { ErrorLog.write(problem) }
+            return board
+        } catch {
+            ErrorLog.write("\(message(for: error)): \(error)")
+            throw error
+        }
+    }
+
+    /// What to tell the user about an error from `fetchBoard()`.
+    static func message(for error: Error) -> String {
+        switch error {
+        case let error as EnturError: error.localizedDescription
+        case is DecodingError: "Couldn't read Entur's answer"
+        default: "Couldn't reach Entur"
+        }
+    }
+
+    private static func fetchData() async throws -> Data {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
@@ -67,17 +105,28 @@ enum Entur {
         ])
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-        }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else { throw EnturError.badStatus(http.statusCode) }
+        return data
+    }
 
+    /// Reads Entur's answer as it applies at `now`. Doesn't touch the network.
+    static func board(from data: Data, at now: Date) throws -> Board {
         let decoded = try JSONDecoder().decode(Response.self, from: data)
-        let calls = decoded.data.stopPlace?.estimatedCalls ?? []
+        let errors = (decoded.errors ?? []).map(\.message)
+        // Both an unknown stop and a failed lookup give HTTP 200 and no stop place. Only a failure has errors.
+        guard let data = decoded.data else { throw EnturError.failed(errors) }
+        if data.stopPlace == nil && errors.isEmpty { throw EnturError.unknownStop }
+        let calls = data.stopPlace?.estimatedCalls ?? []
         let iso = ISO8601DateFormatter()
 
+        var unreadable: [String] = []
         let departures: [Departure] = calls.compactMap { call in
             guard let aimed = iso.date(from: call.aimedDepartureTime),
-                  let expected = iso.date(from: call.expectedDepartureTime) else { return nil }
+                  let expected = iso.date(from: call.expectedDepartureTime) else {
+                unreadable.append("\(call.aimedDepartureTime) / \(call.expectedDepartureTime)")
+                return nil
+            }
             return Departure(
                 aimed: aimed,
                 expected: expected,
@@ -86,10 +135,19 @@ enum Entur {
             )
         }
 
+        var problems: [String] = []
+        if !unreadable.isEmpty {
+            let count = unreadable.count == 1 ? "1 departure" : "\(unreadable.count) departures"
+            problems.append("Couldn't read the time of \(count): " + unreadable.joined(separator: ", "))
+        }
+        if !errors.isEmpty {
+            let what = data.stopPlace == nil ? "Entur couldn't look up the departures" : "Entur reported an error"
+            problems.append("\(what): " + errors.joined(separator: ", "))
+        }
+
         // Line-wide messages plus ones attached to individual sailings, deduplicated.
-        let now = Date()
         var seen = Set<String>()
-        let situations = (decoded.data.line?.situations ?? []) + calls.flatMap { $0.situations ?? [] }
+        let situations = (data.line?.situations ?? []) + calls.flatMap { $0.situations ?? [] }
         let disruptions: [Disruption] = situations.compactMap { situation in
             guard seen.insert(situation.id).inserted else { return nil }
             if let end = situation.validityPeriod?.endTime.flatMap(iso.date(from:)), end < now { return nil }
@@ -102,7 +160,10 @@ enum Entur {
             return Disruption(id: situation.id, summary: summary, details: details.isEmpty ? nil : details)
         }
 
-        return Board(departures: departures, disruptions: disruptions)
+        // A failed lookup can still come with messages for the line, which are worth showing.
+        if data.stopPlace == nil && disruptions.isEmpty { throw EnturError.failed(errors) }
+        return Board(departures: departures, disruptions: disruptions,
+                     problem: problems.isEmpty ? nil : problems.joined(separator: "\n"))
     }
 
     /// English if available, otherwise the first language. Entur sends empty strings for missing texts.
@@ -140,6 +201,8 @@ enum Entur {
             let cancellation: Bool
             let situations: [Situation]?
         }
-        let data: DataField
+        struct ResponseError: Decodable { let message: String }
+        let data: DataField?
+        let errors: [ResponseError]?
     }
 }
