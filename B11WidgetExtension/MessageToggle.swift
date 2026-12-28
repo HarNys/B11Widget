@@ -34,11 +34,6 @@ enum WidgetState {
     private static let panelDuration: TimeInterval = 2 * 60
     private static let defaults = UserDefaults.standard
 
-    private struct CachedBoard: Codable {
-        let board: Board
-        let fetched: Date
-    }
-
     static func show(_ panel: Panel?, family: Int) {
         let now = Date()
         defaults.set(panel?.rawValue, forKey: "panel.\(family)")
@@ -52,17 +47,9 @@ enum WidgetState {
         return (panel, until)
     }
 
-    static func cache(_ board: Board) {
-        defaults.set(try? JSONEncoder().encode(CachedBoard(board: board, fetched: .now)), forKey: "board")
-    }
-
-    /// The last board, but only right after a click, so that toggling doesn't wait for the network.
-    static func boardForToggle() -> Board? {
-        guard let toggled = defaults.object(forKey: "lastToggle") as? Date,
-              abs(toggled.timeIntervalSinceNow) < 5,
-              let data = defaults.data(forKey: "board"),
-              let cached = try? JSONDecoder().decode(CachedBoard.self, from: data),
-              abs(cached.fetched.timeIntervalSinceNow) < 15 * 60 else { return nil }
-        return cached.board
+    /// Whether this refresh comes from a click, which shouldn't wait for the network.
+    static var justClicked: Bool {
+        guard let toggled = defaults.object(forKey: "lastToggle") as? Date else { return false }
+        return abs(toggled.timeIntervalSinceNow) < 5
     }
 }

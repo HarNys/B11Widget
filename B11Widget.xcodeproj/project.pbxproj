@@ -59,6 +59,7 @@
 		B11000000000000000000062 /* Exceptions for "B11WidgetExtension" folder in "B11WidgetTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				BoardStore.swift,
 				Entur.swift,
 				ErrorLog.swift,
 			);
