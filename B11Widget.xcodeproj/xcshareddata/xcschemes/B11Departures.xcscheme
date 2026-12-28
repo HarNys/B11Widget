@@ -20,6 +20,20 @@
                ReferencedContainer = "container:B11Widget.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B11000000000000000000021"
+               BuildableName = "B11WidgetExtension.appex"
+               BlueprintName = "B11WidgetExtension"
+               ReferencedContainer = "container:B11Widget.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction

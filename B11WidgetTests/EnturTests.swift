@@ -42,16 +42,33 @@ final class EnturTests: XCTestCase {
                        "Couldn't read the time of 1 departure: soon / 2026-12-28T15:19:00+01:00")
     }
 
-    func testOnlyUnreadableTimesIsAnError() {
-        XCTAssertThrowsError(try read(calls: [call(aimed: "soon"), call(aimed: "later")])) { error in
-            guard case EnturError.unreadableTimes = error else { return XCTFail("\(error)") }
-            XCTAssertTrue(Entur.message(for: error).hasPrefix("Couldn't read the time of 2 departures"))
+    func testOnlyUnreadableTimesKeepsTheMessages() throws {
+        let board = try read(situations: [situation("a")], calls: [call(aimed: "soon"), call(aimed: "later")])
+        XCTAssertEqual(board.departures, [])
+        XCTAssertEqual(board.disruptions.map(\.id), ["a"])
+        XCTAssertTrue(try XCTUnwrap(board.problem).hasPrefix("Couldn't read the time of 2 departures"))
+    }
+
+    // MARK: Errors from Entur
+
+    func testFailedLookupIsNotAnUnknownStop() {
+        for answer in [#"{"errors": [{"message": "Timeout"}], "data": {"line": null, "stopPlace": null}}"#,
+                       #"{"errors": [{"message": "Timeout"}], "data": null}"#] {
+            XCTAssertThrowsError(try Entur.board(from: Data(answer.utf8), at: now)) { error in
+                guard case EnturError.failed(["Timeout"]) = error else { return XCTFail("\(error)") }
+                XCTAssertEqual(Entur.message(for: error), "Entur couldn't look up the departures")
+                XCTAssertTrue("\(error)".contains("Timeout"), "The reason should reach the log")
+            }
         }
     }
 
-    func testAnswerWithoutDataIsAnError() {
-        let data = Data(#"{"data": null, "errors": [{"message": "Bad query"}]}"#.utf8)
-        XCTAssertThrowsError(try Entur.board(from: data, at: now)) { error in
+    func testErrorAlongsideDeparturesIsAProblem() throws {
+        let answer = #"{"errors": [{"message": "Timeout"}], "data": {"line": null, "stopPlace": {"estimatedCalls": []}}}"#
+        XCTAssertEqual(try Entur.board(from: Data(answer.utf8), at: now).problem, "Entur reported an error: Timeout")
+    }
+
+    func testUnreadableAnswerIsAnError() {
+        XCTAssertThrowsError(try Entur.board(from: Data("<html>".utf8), at: now)) { error in
             XCTAssertEqual(Entur.message(for: error), "Couldn't read Entur's answer")
         }
     }

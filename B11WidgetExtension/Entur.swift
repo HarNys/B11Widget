@@ -21,20 +21,21 @@ struct Disruption: Codable, Hashable {
 struct Board: Codable {
     let departures: [Departure]
     let disruptions: [Disruption]
-    /// Set when some departures had to be left out, saying why.
+    /// Set when something in Entur's answer is missing or unreadable, saying what.
     var problem: String?
 }
 
 enum EnturError: LocalizedError {
     case badStatus(Int)
     case unknownStop
-    case unreadableTimes(String)
+    /// Entur reported errors instead of an answer.
+    case failed([String])
 
     var errorDescription: String? {
         switch self {
         case .badStatus(let status): "Entur answered with an error (HTTP \(status))"
         case .unknownStop: "Entur doesn't know this stop"
-        case .unreadableTimes(let problem): problem
+        case .failed: "Entur couldn't look up the departures"
         }
     }
 }
@@ -112,8 +113,11 @@ enum Entur {
     /// Reads Entur's answer as it applies at `now`. Doesn't touch the network.
     static func board(from data: Data, at now: Date) throws -> Board {
         let decoded = try JSONDecoder().decode(Response.self, from: data)
-        // Entur answers an unknown stop with HTTP 200 and no stop place.
-        guard let stopPlace = decoded.data.stopPlace else { throw EnturError.unknownStop }
+        let errors = (decoded.errors ?? []).map(\.message)
+        // Both an unknown stop and a failed lookup give HTTP 200 and no stop place. Only a failure has errors.
+        guard let data = decoded.data, let stopPlace = data.stopPlace else {
+            throw decoded.data != nil && errors.isEmpty ? EnturError.unknownStop : EnturError.failed(errors)
+        }
         let calls = stopPlace.estimatedCalls
         let iso = ISO8601DateFormatter()
 
@@ -132,17 +136,18 @@ enum Entur {
             )
         }
 
-        var problem: String?
+        var problems: [String] = []
         if !unreadable.isEmpty {
             let count = unreadable.count == 1 ? "1 departure" : "\(unreadable.count) departures"
-            let description = "Couldn't read the time of \(count): " + unreadable.joined(separator: ", ")
-            if departures.isEmpty { throw EnturError.unreadableTimes(description) }
-            problem = description
+            problems.append("Couldn't read the time of \(count): " + unreadable.joined(separator: ", "))
+        }
+        if !errors.isEmpty {
+            problems.append("Entur reported an error: " + errors.joined(separator: ", "))
         }
 
         // Line-wide messages plus ones attached to individual sailings, deduplicated.
         var seen = Set<String>()
-        let situations = (decoded.data.line?.situations ?? []) + calls.flatMap { $0.situations ?? [] }
+        let situations = (data.line?.situations ?? []) + calls.flatMap { $0.situations ?? [] }
         let disruptions: [Disruption] = situations.compactMap { situation in
             guard seen.insert(situation.id).inserted else { return nil }
             if let end = situation.validityPeriod?.endTime.flatMap(iso.date(from:)), end < now { return nil }
@@ -155,7 +160,8 @@ enum Entur {
             return Disruption(id: situation.id, summary: summary, details: details.isEmpty ? nil : details)
         }
 
-        return Board(departures: departures, disruptions: disruptions, problem: problem)
+        return Board(departures: departures, disruptions: disruptions,
+                     problem: problems.isEmpty ? nil : problems.joined(separator: "\n"))
     }
 
     /// English if available, otherwise the first language. Entur sends empty strings for missing texts.
@@ -193,6 +199,8 @@ enum Entur {
             let cancellation: Bool
             let situations: [Situation]?
         }
-        let data: DataField
+        struct ResponseError: Decodable { let message: String }
+        let data: DataField?
+        let errors: [ResponseError]?
     }
 }

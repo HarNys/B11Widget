@@ -7,9 +7,12 @@ struct DeparturesEntry: TimelineEntry {
     let disruptions: [Disruption]
     /// Why there is nothing to show.
     let error: String?
-    /// Why some departures are missing.
+    /// What is missing from the departures or messages.
     var problem: String?
     var panel: Panel?
+
+    /// Shown in place of the departures. Without any, a problem means we can't say there are no more sailings.
+    var blockingError: String? { error ?? (departures.isEmpty ? problem : nil) }
 }
 
 struct DeparturesProvider: TimelineProvider {
@@ -23,10 +26,15 @@ struct DeparturesProvider: TimelineProvider {
             return
         }
         Task {
-            let board = (try? await Entur.fetchBoard()) ?? Board(departures: Self.sample, disruptions: [])
-            completion(DeparturesEntry(date: .now, departures: board.departures,
-                                       disruptions: board.disruptions, error: nil,
-                                       problem: board.problem))
+            do {
+                let board = try await Entur.fetchBoard()
+                completion(DeparturesEntry(date: .now, departures: board.departures,
+                                           disruptions: board.disruptions, error: nil,
+                                           problem: board.problem))
+            } catch {
+                completion(DeparturesEntry(date: .now, departures: [], disruptions: [],
+                                           error: Entur.message(for: error)))
+            }
         }
     }
 
@@ -79,7 +87,7 @@ struct DeparturesWidgetView: View {
             header
             if entry.panel == .messages && !entry.disruptions.isEmpty {
                 messages
-            } else if entry.panel == .problem, let problem = entry.problem {
+            } else if entry.panel == .problem, entry.blockingError == nil, let problem = entry.problem {
                 panel { Text(problem) }
             } else {
                 departures
@@ -101,7 +109,7 @@ struct DeparturesWidgetView: View {
             }
             .buttonStyle(.plain)
         }
-        if let error = entry.error {
+        if let error = entry.blockingError {
             Spacer()
             Label(error, systemImage: "wifi.exclamationmark")
                 .font(.caption)
@@ -165,7 +173,7 @@ struct DeparturesWidgetView: View {
                 .font(.caption)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if entry.problem != nil {
+            if entry.problem != nil && entry.blockingError == nil {
                 Spacer(minLength: 0)
                 Button(intent: ShowPanelIntent(family: family, panel: entry.panel == .problem ? nil : .problem)) {
                     Image(systemName: "exclamationmark.circle.fill")

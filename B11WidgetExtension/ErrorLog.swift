@@ -4,8 +4,12 @@ import Foundation
 enum ErrorLog {
     static let file = FileManager.default.temporaryDirectory.appending(path: "B11Widget-errors.log")
     static let maxBytes = 64 * 1024
+    /// Widget sizes refresh at the same time, and each write replaces the whole file.
+    private static let lock = NSLock()
 
     static func write(_ message: String, to file: URL = file, at date: Date = .now) {
+        lock.lock()
+        defer { lock.unlock() }
         var log = (try? Data(contentsOf: file)) ?? Data()
         log.append(Data("\(date.formatted(.iso8601)) \(message)\n".utf8))
         if log.count > maxBytes {
