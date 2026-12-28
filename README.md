@@ -4,7 +4,7 @@ A macOS desktop widget showing the next B11 boats from Lysaker brygge to Nesoddt
 
 - Countdown to each sailing, with live/scheduled status and delays
 - Cancelled sailings are struck through, and the small widget skips them
-- Ruter disruption messages appear as a yellow line under the header
+- Ruter disruption messages appear as a yellow line under the header. Click it to read the full message, and click the message to go back
 - Small, medium and large sizes
 
 ## Install
