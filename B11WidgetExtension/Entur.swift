@@ -5,8 +5,6 @@ struct Departure: Codable, Hashable {
     let expected: Date
     let realtime: Bool
     let cancelled: Bool
-    let destination: String
-    let quay: String?
 
     var delayMinutes: Int {
         Int((expected.timeIntervalSince(aimed) / 60).rounded())
@@ -43,8 +41,6 @@ enum Entur {
           expectedDepartureTime
           realtime
           cancellation
-          quay { publicCode }
-          destinationDisplay { frontText }
           situations { ...situation }
         }
       }
@@ -86,9 +82,7 @@ enum Entur {
                 aimed: aimed,
                 expected: expected,
                 realtime: call.realtime,
-                cancelled: call.cancellation,
-                destination: call.destinationDisplay?.frontText ?? "Nesoddtangen",
-                quay: call.quay?.publicCode
+                cancelled: call.cancellation
             )
         }
 
@@ -144,12 +138,8 @@ enum Entur {
             let expectedDepartureTime: String
             let realtime: Bool
             let cancellation: Bool
-            let quay: Quay?
-            let destinationDisplay: DestinationDisplay?
             let situations: [Situation]?
         }
-        struct Quay: Decodable { let publicCode: String? }
-        struct DestinationDisplay: Decodable { let frontText: String? }
         let data: DataField
     }
 }

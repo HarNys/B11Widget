@@ -61,8 +61,7 @@ struct DeparturesProvider: TimelineProvider {
 
     static let sample: [Departure] = [4, 23, 42, 61].map { minutes in
         let date = Date().addingTimeInterval(TimeInterval(minutes * 60))
-        return Departure(aimed: date, expected: date, realtime: true, cancelled: false,
-                         destination: "Nesoddtangen", quay: "L")
+        return Departure(aimed: date, expected: date, realtime: true, cancelled: false)
     }
 }
 
