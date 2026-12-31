@@ -1,8 +1,13 @@
 #!/bin/bash
 # Builds B11 Departures and installs it to ~/Applications so the widget shows up in Edit Widgets.
+# On Linux it installs the Omarchy bar widget instead.
 set -euo pipefail
 
 cd "$(dirname "$0")"
+
+if [[ $(uname) == Linux ]]; then
+    exec bash omarchy/install.sh
+fi
 
 APP_NAME="B11 Departures.app"
 BUILT_APP="build/Build/Products/Release/$APP_NAME"
