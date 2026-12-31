@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "harnys.b11",
+  "name": "B11 Departures",
+  "version": "1.0.0",
+  "author": "HarNys",
+  "description": "Next B11 boats from Lysaker brygge to Nesoddtangen",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "B11 Departures",
+    "description": "Next B11 boats from Lysaker brygge to Nesoddtangen",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
